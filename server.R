@@ -22,6 +22,17 @@ server <- function(input, output, session){
   # vulnerability_report <- reactiveVal(NULL)
   risk_area <- reactiveVal(NULL)
   risk_report_ready <- reactiveVal(FALSE)
+  
+  # Reports are rendered in a temporary folder specific to the session (the app folder may be
+  # read-only, and users must not overwrite each other's report), then served to the iframe
+  report_dir <- tempfile("report_")
+  dir.create(report_dir)
+  report_path <- paste0("report_", session$token)
+  addResourcePath(report_path, report_dir)
+  session$onSessionEnded(function() {
+    removeResourcePath(report_path)
+    unlink(report_dir, recursive = TRUE)
+  })
   ################################################################################################
   
   
@@ -479,15 +490,22 @@ server <- function(input, output, session){
     
     
     
-    rmarkdown::render(
-      input = vulnerability_report,
-      output_format = "html_document",
-      output_file = "vulnerability.html",
-      output_dir = "www",
-      params = params,
-      quiet = TRUE,
-      envir = new.env(parent = globalenv())
-    )
+    # An uncaught error here would end the session and leave the app greyed out
+    rendered <- tryCatch({
+      render_report_html(vulnerability_report, params, report_dir, "vulnerability.html")
+      TRUE
+    }, error = function(e) {
+      message("Report rendering failed: ", conditionMessage(e))
+      showModal(modalDialog(
+        title = "The report could not be created",
+        conditionMessage(e),
+        easyClose = TRUE,
+        footer = modalButton("Close")
+      ))
+      FALSE
+    })
+    req(rendered)
+    
     report_ready(TRUE)
     report_version(report_version() + 1)
     
@@ -501,7 +519,7 @@ server <- function(input, output, session){
     
     tags$iframe(
       src = paste0(
-        "vulnerability.html?v=",
+        report_path, "/vulnerability.html?v=",
         report_version()
       ),
       width = "100%",
@@ -785,15 +803,11 @@ server <- function(input, output, session){
       }
       
       # Render the Rmd to a .html for downloading
-      rmarkdown::render(
-        input = vulnerability_report,
-        output_format = "html_document",
-        output_file = "vulnerability_report.html",
-        output_dir = tmpdir,
-        params = params,
-        quiet = TRUE,
-        envir = new.env(parent = globalenv())
+      # (in its own folder, so that only the final .html ends up in the zip)
+      report_html <- render_report_html(
+        vulnerability_report, params, file.path(report_dir, "download"), "vulnerability_report.html"
       )
+      file.copy(report_html, file.path(tmpdir, "vulnerability_report.html"))
       
       
       # Zip everything

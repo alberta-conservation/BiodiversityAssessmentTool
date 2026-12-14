@@ -48,6 +48,25 @@ lease_holders <- data.frame(lease_holder = levels(as.factor(lease_exp_ref$lease_
 risk_leases <- data.frame(lease_name = levels(as.factor(risk_results_list[[1]]$lease_name)))
 risk_species <- data.frame(CommonName = vulnerability_table$CommonName[which(vulnerability_table$SpeciesID %in% names(osr_risk_data))])
 
+# Render a report template entirely inside `out_dir` and return the path to the html.
+# rmarkdown writes intermediate files next to the .Rmd, so the template is copied first:
+# on Shiny Server the app folder is usually read-only for the user running the app.
+render_report_html <- function(template, params, out_dir, output_file){
+  dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+  rmd <- file.path(out_dir, basename(template))
+  if(!file.copy(template, rmd, overwrite = TRUE)) stop("Could not copy ", template, " to ", out_dir)
+  
+  rmarkdown::render(
+    input = rmd,
+    output_format = "html_document",
+    output_file = output_file,
+    output_dir = out_dir,
+    params = params,
+    quiet = TRUE,
+    envir = new.env(parent = globalenv())
+  )
+}
+
 # Data and functions for quantitative risk assessment 
 scenario_names <- c("baseline", "baseline_OS", "climate", "climate_OS")
 cbbPalette <- c("#56B4E9", "#009E73", "#F0E442", "#D55E00", "#0072B2", "#CC79A7", "#000000", "#E69F00")
